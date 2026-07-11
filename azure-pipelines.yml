@@ -1,0 +1,93 @@
+trigger:
+  branches:
+    include:
+      - master  # or your default branch
+
+pool:
+  name: 'Pelican'
+
+stages:
+- stage: CodeBuild
+
+  jobs:
+  - job: CodeBuild
+    displayName: Code Build and Code Coverage
+    steps:      
+      - checkout: self
+      - task: PowerShell@2
+        inputs:
+          targetType: 'inline'
+          script: 'Get-ChildItem -Path "$(Build.SourcesDirectory)" -Recurse'
+
+      - task: UseNode@1
+        inputs:
+          version: '18.x'
+        displayName: 'Install Node.js'
+
+      - script: |
+          npm install
+        displayName: 'npm install'
+      
+      - script: |
+          npm install @vitejs/plugin-react --save-dev
+        displayName: 'npm vite'
+
+      - script: |
+          npm run build
+        displayName: 'npm build'
+
+      - task: CopyFiles@2
+        inputs:
+          sourceFolder: '$(Build.SourcesDirectory)'
+          contents: |
+            src/*
+            src/**/*
+            public/*
+            package.json
+            vite.config.js
+            tailwind.config.js
+            index.html
+            .eslintrc.cjs
+            dist/**/*
+            dist/*
+          targetFolder: '$(Build.ArtifactStagingDirectory)'
+        displayName: 'Copy project files'
+
+      - task: PublishPipelineArtifact@1
+        inputs:
+          artifactName: e2e-server
+          targetPath: '$(Build.ArtifactStagingDirectory)'
+          publishLocation: 'pipeline'
+        displayName: 'Publish npm artifact'
+      - task: PowerShell@2
+        inputs:
+          targetType: 'inline'
+          script: |
+            Get-ChildItem -Path "$(Pipeline.Workspace)" -Recurse | ForEach-Object {$_.FullName}
+
+  - job: Deployment
+    dependsOn: CodeBuild
+    steps:
+        - task: DownloadPipelineArtifact@2
+          inputs:
+            buildType: 'current'
+            artifactName: 'e2e-server'
+            targetPath: '$(Build.ArtifactStagingDirectory)'
+        - task: PowerShell@2
+          inputs:
+            targetType: 'inline'
+            script: |
+              Get-ChildItem -Path "$(Build.ArtifactStagingDirectory)" -Recurse | ForEach-Object {$_.FullName}
+
+        - task: AzureRmWebAppDeployment@4
+          inputs:
+            ConnectionType: 'AzureRM'
+            azureSubscription: 'DAQE-Migratia(1)(d812effa-4a91-4a9f-91fb-4c751840bbc1)'
+            appType: 'webApp'
+            WebAppName: 'PelicanX'
+            deployToSlotOrASE: true
+            ResourceGroupName: 'Pelican'
+            SlotName: 'production'
+            packageForLinux: '$(Build.ArtifactStagingDirectory)'
+            enableCustomDeployment: true
+            DeploymentType: 'webDeploy'
